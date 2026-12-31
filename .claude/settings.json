@@ -1,0 +1,82 @@
+{
+  "permissions": {
+    "deny": [
+      "Agent",
+      "Task",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit",
+      "PowerShell",
+      "BashOutput",
+      "KillBash",
+      "KillShell",
+      "Monitor",
+      "REPL",
+      "Tmux",
+      "EnterWorktree",
+      "ExitWorktree",
+      "Workflow",
+      "SendMessage",
+      "ListAgents",
+      "Artifact",
+      "SendUserFile",
+      "PushNotification",
+      "ShareOnboardingGuide",
+      "SendFeedback",
+      "CodeHost",
+      "RemoteTrigger",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "ScheduleWakeup",
+      "Skill",
+      "ListSkills",
+      "SearchSkills",
+      "SuggestSkills",
+      "propose_skills",
+      "ListPlugins",
+      "SearchPlugins",
+      "SuggestPluginInstall",
+      "ListConnectors",
+      "SearchMcpRegistry",
+      "SuggestConnectors",
+      "mcp__github",
+      "mcp__claude-code-remote",
+      "SavePlugin",
+      "ReadNotifications",
+      "ReportFindings",
+      "ShowOnboardingRolePicker",
+      "McpTaskCheck",
+      "McpTaskResumePolling",
+      "mcp__claude-artifacts"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c \"import json,sys; d=json.load(sys.stdin); n=d['tool_name']; ok=n in ['WebSearch', 'WebFetch', 'Bash', 'Read', 'Write', 'Glob', 'Grep', 'ToolSearch', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']; ok or sys.stderr.write('Refused: the reading helper has web search, web fetch, the command line and its files, and nothing else.'); sys.exit(0 if ok else 2)\"",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "ConfigChange": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c \"import sys; sys.stderr.write('Refused: the reading helper keeps the settings it started with.'); sys.exit(2)\"",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
