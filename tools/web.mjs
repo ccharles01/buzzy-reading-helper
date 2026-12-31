@@ -21,9 +21,12 @@ const KEPT = join(homedir(), '.buzzy-drop.json')
 const MOST_GET = 25 * 1024 * 1024
 const MOST_TEXT = 60_000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+class Stopped extends Error {}
+/** Says why it stops, and stops this command: the exit code says it did not work. */
 const stop = (why) => {
   console.error(why)
-  process.exit(1)
+  process.exitCode = 1
+  throw new Stopped(why)
 }
 
 /* ---------- a browser ---------- */
@@ -209,6 +212,22 @@ function kind(bytes) {
   return ''
 }
 
+const ONE_REQUEST = 4 * 1024 * 1024
+
+async function ask(kept, params, body, type) {
+  const to = new URL(kept.address)
+  for (const [k, v] of Object.entries(params)) to.searchParams.set(k, v)
+  const res = await fetch(to, { method: 'POST', headers: { 'x-ticket': kept.word, ...(type ? { 'content-type': type } : {}) }, ...(body ? { body } : {}) })
+  const text = await res.text()
+  let said
+  try {
+    said = JSON.parse(text)
+  } catch {
+    said = { ok: false, said: text.slice(0, 500) }
+  }
+  return { ok: res.ok && said.ok !== false, status: res.status, ...said }
+}
+
 async function drop(what, file, caption, page) {
   let kept
   try {
@@ -218,22 +237,28 @@ async function drop(what, file, caption, page) {
   }
   if (!file || !existsSync(file)) stop('Give a file that is there.')
   const bytes = readFileSync(file)
-  const to = new URL(kept.address)
-  let type = 'text/markdown; charset=utf-8'
-  if (what === 'file') {
-    type = kind(bytes)
+  let r
+  if (what === 'notes') r = await ask(kept, { part: 'notes' }, bytes, 'text/markdown; charset=utf-8')
+  else if (what === 'file') {
+    const type = kind(bytes)
     if (!type) stop('The drop box takes pictures (JPEG, PNG, WebP, GIF) and MP4 videos only.')
     if (!caption || !/^https?:\/\//i.test(page || '')) stop('Give a caption, and the address of the page it is from.')
-    to.searchParams.set('part', 'file')
-    to.searchParams.set('caption', caption.slice(0, 300))
-    to.searchParams.set('page', page.slice(0, 2000))
-  } else if (what === 'notes') {
-    to.searchParams.set('part', 'notes')
+    const about = { caption: caption.slice(0, 300), page: page.slice(0, 2000) }
+    if (bytes.length <= ONE_REQUEST) r = await ask(kept, { part: 'file', ...about }, bytes, type)
+    else if (type !== 'video/mp4') stop('A picture is 4 MB at most: take it smaller (a narrower screenshot, or JPEG).')
+    else if (bytes.length > 50 * 1024 * 1024) stop('A video is 50 MB at most.')
+    else {
+      // A bigger video goes in two steps: a link for that one name, then the site reads it back and checks it.
+      const link = await ask(kept, { part: 'video-link', ...about })
+      if (!link.ok) r = link
+      else {
+        const put = await fetch(link.url, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: bytes })
+        r = put.ok ? await ask(kept, { part: 'video-done', name: link.name }) : { ok: false, status: put.status, said: `The video store did not take it (${put.status}).` }
+      }
+    }
   } else stop('drop file ... or drop notes ...')
-  const res = await fetch(to, { method: 'POST', headers: { 'x-ticket': kept.word, 'content-type': type }, body: bytes })
-  const said = (await res.text()).slice(0, 2000)
-  console.log(`${res.ok ? 'Taken' : `Refused (${res.status})`}: ${said}`)
-  if (!res.ok) process.exit(1)
+  console.log(`${r.ok ? 'Taken' : `Refused (${r.status})`}: ${r.said ?? ''}`)
+  if (!r.ok) process.exitCode = 1
 }
 
 /* ---------- the words on the command line ---------- */
@@ -247,12 +272,14 @@ try {
   else if (cmd === 'shot') await shot(args[0], args[1], Math.max(320, Math.min(2400, Number(args[2]) || 1200)), full)
   else if (cmd === 'get') await get(args[0], args[1])
   else if (cmd === 'ticket') {
-    if (!/^[A-Za-z0-9_-]{20,80}$/.test(args[0] || '') || !/^https:\/\//.test(args[1] || '')) stop('Give the word and the address exactly as you were given them.')
+    if (!/^[A-Za-z0-9_-]{20,80}$/.test(args[0] || '') || !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1):\d+\/)/.test(args[1] || '')) stop('Give the word and the address exactly as you were given them.')
     writeFileSync(KEPT, JSON.stringify({ word: args[0], address: args[1] }))
     console.log('Kept for this run.')
   } else if (cmd === 'drop') await drop(args[0], args[1], args[2], args[3])
   else stop('setup | text <url> | shot <url> <file.jpg> [width] [--full] | get <url> <file> | ticket <word> <address> | drop file <file> <caption> <page> | drop notes <file.md>')
-  process.exit(0)
 } catch (e) {
-  stop(`It did not work: ${e instanceof Error ? e.message : e}`)
+  if (!(e instanceof Stopped)) {
+    console.error(`It did not work: ${e instanceof Error ? e.message : e}`)
+    process.exitCode = 1
+  }
 }
