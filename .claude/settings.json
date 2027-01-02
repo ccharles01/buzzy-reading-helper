@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -c \"import json,sys; d=json.load(sys.stdin); n=d['tool_name']; ok=n in ['WebSearch', 'WebFetch', 'Bash', 'Read', 'Write', 'Glob', 'Grep', 'ToolSearch', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']; ok or sys.stderr.write('Refused: the reading helper has web search, web fetch, the command line and its files, and nothing else.'); sys.exit(0 if ok else 2)\"",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/check.py\"",
             "timeout": 10,
             "onFailure": "block"
           }

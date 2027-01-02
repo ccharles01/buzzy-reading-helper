@@ -1,7 +1,7 @@
 // The walk's locks: what the helper may never type, type in, or click. `node --test tools/web.test.mjs` runs them. Every value here is made up.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clickRefusal, fieldRefusal, parseSteps, typedRefusal } from './web.mjs'
+import { briefFile, clickRefusal, fieldRefusal, parseSteps, typedRefusal } from './web.mjs'
 
 const KEPT = { word: 'Zq3xV9mK2pL8rT5wY1nB7cD4fG6hJ0aS_-eU', address: 'https://example.test/api/mcp/drop' }
 
@@ -47,4 +47,11 @@ test('a walk is checked whole before the page is opened', () => {
   assert.match(parseSteps(['wait:99'], KEPT).why ?? '', /30 at most/)
   assert.match(parseSteps(['type:Name'], KEPT).why ?? '', /type:/)
   assert.match(parseSteps(['shot:now'], KEPT).why ?? '', /nothing after/)
+})
+
+test('files are written in /tmp/brief only, so nothing fetched can write over the helper’s tools', () => {
+  assert.ok(briefFile('/tmp/brief/quiz-1.jpg').endsWith('quiz-1.jpg'))
+  for (const bad of ['tools/web.mjs', '/tmp/brief/../x.jpg', '/tmp/briefing/x.jpg', '/tmp/brief', '.claude/check.py', ''])
+    assert.throws(() => briefFile(bad), /Files go in \/tmp\/brief/, bad)
+  process.exitCode = 0 // each refusal above marks the command as failed, as it should on the command line
 })

@@ -15,9 +15,9 @@
 //   node tools/web.mjs drop file <file> <caption> <page>   hands one picture or MP4 video to the drop box, with the page it came from
 //   node tools/web.mjs drop notes <file.md>           hands the notes to the drop box. Send them last: they close the brief
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PLAYWRIGHT = 'playwright@1.66.1' // pinned: released 17 Dec 2026 by Microsoft
@@ -32,6 +32,14 @@ const stop = (why) => {
   console.error(why)
   process.exitCode = 1
   throw new Stopped(why)
+}
+const BRIEF = resolve('/tmp/brief')
+/** Where a file may be written: in the helper's own folder, /tmp/brief, and nowhere else, so nothing it fetches can write over its tools. */
+export function briefFile(file) {
+  const at = resolve(String(file || ''))
+  if (!at.startsWith(BRIEF + sep)) stop(`Files go in /tmp/brief and nowhere else, such as /tmp/brief/page.jpg (not ${String(file || 'nothing')}).`)
+  mkdirSync(BRIEF, { recursive: true })
+  return at
 }
 
 /* ---------- a browser ---------- */
@@ -185,6 +193,7 @@ async function show(page) {
 
 async function shot(url, file, width, full) {
   if (!file || !/\.jpe?g$/i.test(file)) stop('Give a file name ending in .jpg')
+  file = briefFile(file)
   const page = await openPage(width, 900)
   try {
     await page.go(url)
@@ -205,6 +214,7 @@ async function shot(url, file, width, full) {
 
 async function get(url, file) {
   if (!/^https?:\/\//i.test(url || '') || !file) stop('Give an address and a file name.')
+  file = briefFile(file)
   const res = await fetch(url, { headers: { 'user-agent': UA, accept: '*/*' }, redirect: 'follow' })
   if (!res.ok) stop(`The site answered ${res.status}.`)
   const said = Number(res.headers.get('content-length') || 0)
@@ -386,7 +396,7 @@ async function walk(url, prefix, list) {
   } catch {}
   const { steps, why } = parseSteps(list, kept)
   if (why) stop(`Nothing was opened. ${why}`)
-  const base = prefix.replace(/\.jpe?g$/i, '')
+  const base = briefFile(prefix.replace(/\.jpe?g$/i, ''))
   const page = await openPage()
   const began = Date.now()
   let shots = 0
